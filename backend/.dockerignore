@@ -1,0 +1,9 @@
+__pycache__
+*.pyc
+.venv
+venv
+*.db
+chroma_data/
+.env
+mcp_local.db
+.git
