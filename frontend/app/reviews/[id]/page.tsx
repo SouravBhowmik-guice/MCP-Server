@@ -49,12 +49,13 @@ export default function ReviewDetailPage() {
     setError("");
     setBusy(true);
     try {
+      const body =
+        action === "edit"
+          ? { edited_response: editedResponse, notes: notes || undefined }
+          : { notes: notes || undefined };
       await api(`/reviews/${reviewId}/${action}`, {
         method: "POST",
-        body:
-          action === "edit"
-            ? { decision: "edit", edited_response: editedResponse, notes: notes || undefined }
-            : { decision: action, notes: notes || undefined },
+        body: notes || action === "edit" ? body : undefined,
       });
       router.push("/reviews");
       router.refresh();

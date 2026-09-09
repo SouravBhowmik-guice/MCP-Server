@@ -17,9 +17,14 @@ class ReviewOut(BaseModel):
                 from_attributes = True
 
 
-class ReviewDecision(BaseModel):
-        decision: str  # approve | reject | edit
-        edited_response: Optional[str] = None
+class ReviewEdit(BaseModel):
+        """Body for edit — the action lives in the URL (`/edit`)."""
+        edited_response: str
+        notes: Optional[str] = None
+
+
+class ReviewNotes(BaseModel):
+        """Optional body for approve/reject — the action lives in the URL."""
         notes: Optional[str] = None
 
 

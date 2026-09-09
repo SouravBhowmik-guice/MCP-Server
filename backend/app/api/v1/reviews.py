@@ -7,9 +7,10 @@ from sqlalchemy.orm import Session
 from ...database import get_db
 from ...models import Context, Interaction, Review, User
 from ...schemas.review import (
-        ReviewDecision,
         ReviewDetail,
+        ReviewEdit,
         ReviewListItem,
+        ReviewNotes,
 )
 from ...services.audit import log_action
 from ...services.hitl_service import decide_review
@@ -108,7 +109,7 @@ def get_review(
 @router.post("/{review_id}/approve", response_model=ReviewDetail)
 def approve_review(
         review_id: UUID,
-        payload: Optional[ReviewDecision] = None,
+        payload: Optional[ReviewNotes] = None,
         user: User = Depends(require_roles(*REVIEWER_ROLES)),
         db: Session = Depends(get_db),
 ):
@@ -127,7 +128,7 @@ def approve_review(
 @router.post("/{review_id}/reject", response_model=ReviewDetail)
 def reject_review(
         review_id: UUID,
-        payload: Optional[ReviewDecision] = None,
+        payload: Optional[ReviewNotes] = None,
         user: User = Depends(require_roles(*REVIEWER_ROLES)),
         db: Session = Depends(get_db),
 ):
@@ -146,7 +147,7 @@ def reject_review(
 @router.post("/{review_id}/edit", response_model=ReviewDetail)
 def edit_review(
         review_id: UUID,
-        payload: ReviewDecision,
+        payload: ReviewEdit,
         user: User = Depends(require_roles(*REVIEWER_ROLES)),
         db: Session = Depends(get_db),
 ):
@@ -155,8 +156,6 @@ def edit_review(
                 raise HTTPException(status_code=404, detail="Review not found")
         if review.decision:
                 raise HTTPException(status_code=409, detail="Already decided")
-        if not payload.edited_response:
-                raise HTTPException(status_code=422, detail="edited_response required")
         interaction = decide_review(db, review, user, "edit",
                                     edited_response=payload.edited_response,
                                     notes=payload.notes)
