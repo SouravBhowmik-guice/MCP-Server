@@ -97,14 +97,94 @@ Responses:
 - **Safe:** `{ "interaction_id": "...", "response_text": "...", "status": "completed" }`
 - **Flagged:** `{ ..., "status": "pending_review", "flagged_reasons": [...] }`
 
-Rate-limited per user/IP (default 100 req/min).
+Rate-limited per user (default 100 req/min).
+
+## Rate limiting (all endpoints)
+
+Every endpoint enforces a sliding-window rate limit; Redis-backed with an
+in-memory fallback so limits hold even when Redis is down. A `429`
+"Rate limit exceeded" response is returned when a budget is exhausted, and
+each rejection is counted in Prometheus (`mcp_rate_limit_rejections_total`).
+
+Scoping (for a fair per-account quota behind a reverse proxy):
+
+| Surface            | Scope                 | Default budget        |
+|--------------------|-----------------------|-----------------------|
+| `/interact`        | per user              | `RATE_LIMIT_PER_MINUTE` (100)    |
+| `/contexts`, `/reviews`, `/ingestion`, `/interactions` | per user | `RATE_LIMIT_PER_MINUTE` (100) |
+| `/admin/*`         | per admin user        | `ADMIN_RATE_LIMIT_PER_MINUTE` (300) |
+| `/auth/login`      | per client IP (XFF-aware) | `LOGIN_RATE_LIMIT_PER_MINUTE` (20)  |
+| `/auth/register`   | per client IP (XFF-aware) | `REGISTER_RATE_LIMIT_PER_MINUTE` (10) |
+| `/auth/refresh`    | per client IP (XFF-aware) | `REFRESH_RATE_LIMIT_PER_MINUTE` (60) |
+
+`TRUST_PROXY_HEADERS=true` (default) honors `X-Forwarded-For`, taking the
+first hop as the client IP — set this only when the app sits behind nginx/HAProxy.
+
+### `POST /interact/batch` *(authenticated)*
+Run several queries against one context in a single request:
+
+```json
+{ "context_id": "<uuid>", "queries": ["q1", "q2"], "max_parallel": 4 }
+```
+
+`max_parallel` (1–8, default 4) caps concurrent model calls. Retrieval, HITL
+evaluation and persistence run on the request session; only model calls (pure
+network I/O) are concurrent, so no DB session is shared across threads. Each
+item resolves independently:
+
+```json
+{ "results": [
+  { "query": "q1", "status": "completed", "interaction_id": "...", "response_text": "..." },
+  { "query": "q2", "status": "error", "error": "Model request failed: ..." }
+], "context_id": "..." }
+```
+
+A model error fails that item (and is persisted as `status: error` for
+observability), never the whole batch. Flagged items return
+`status: "pending_review"` with their `flagged_reasons` and go to the HITL
+queue like single queries.
+
+### `POST /interact/stream` *(authenticated)*
+Stream a single interaction as Server-Sent Events (`text/event-stream`). Model
+deltas arrive as they are generated; HITL still runs on the complete text
+before the final event:
+
+```
+data: {"event":"start","context_id":"..."}
+
+data: {"event":"delta","text":"Hel"}
+
+data: {"event":"delta","text":"lo "}
+
+data: {"event":"done","interaction_id":"...","status":"completed","response_text":"Hello","flagged_reasons":[],"confidence":0.5}
+```
+
+The final event's `status` is `completed`, `pending_review`, or `error`
+(`{"error": "..."}` on failure). Frontend helpers
+`interactBatch()` / `interactStream()` in `frontend/lib/api.ts` wrap both.
+
+### `GET /interactions/{id}/result` *(owner or admin/reviewer)*
+Poll the final HITL result of an interaction. The owning user (or any
+reviewer/admin) can call this repeatedly while the response is under review.
+
+While `pending_review`:
+```json
+{ "interaction_id": "...", "status": "pending_review", "ready": false,
+  "response_text": null, "message": "This response is under human review." }
+```
+Once decided, `ready` flips to `true` and `response_text` holds the released
+response (approved original, edited version, or the generic refusal for a
+rejection), plus `decision`, `reviewed_by`, and `reviewed_at`.
 
 ---
 
 ## Reviews (HITL)
 
-### `GET /reviews?status=pending_review&skip=&limit=` *(admin/reviewer)*
+### `GET /reviews?status=pending_review&escalated=&skip=&limit=` *(admin/reviewer)*
 Review queue. `status` ∈ `pending_review | approved | rejected | edited`.
+`escalated=true` filters to reviews escalated to a senior reviewer/SME
+(§2.3); by default escalated items are ordered first so they surface ahead of
+the queue. Each item includes `escalated`, `escalated_to`, `escalation_note`.
 
 ### `GET /reviews/mine` *(admin/reviewer)*
 Reviews already decided by the current reviewer.
@@ -120,11 +200,21 @@ Send generic refusal and log for fine-tuning.
 
 ### `POST /reviews/{id}/edit` *(admin/reviewer)*
 ```json
-{ "decision": "edit", "edited_response": "corrected text…", "notes": "…" }
+{ "edited_response": "corrected text…", "notes": "…" }
 ```
-Sends the edited response.
+The action lives in the URL; the body carries the correction. Sends the edited
+response.
 
-Every action (view, approve, reject, edit) writes an audit-log entry.
+### `POST /reviews/{id}/escalate` *(admin/reviewer)*
+Reviewer is uncertain and routes the review up (Dev & safety rules §2.3).
+```json
+{ "note": "Uncertain about fee disclosure scope", "escalated_to": "legal@mcp.local" }
+```
+Sets `escalated`, surfaces the item first in the queue, and writes an
+`review.escalate` audit entry. The review can still be decided afterwards. Any
+reviewer/admin — including the escalation target — can then act on it.
+
+Every action (view, approve, reject, edit, escalate) writes an audit-log entry.
 
 ---
 
@@ -135,6 +225,19 @@ Every action (view, approve, reject, edit) writes an audit-log entry.
 - `file`: TXT / MD / CSV / JSON upload
 
 Chunks and indexes the file; returns `{ file, blocks, chunks_indexed }`.
+
+### `POST /ingestion/async` *(admin/reviewer)* — `multipart/form-data`
+Same inputs as `/batch`, but non-blocking: the file is chunked and embedded on
+a background worker thread (`INGESTION_WORKERS`, default 2). Returns
+`202 Accepted` with `{ job_id, status: "queued", blocks }` immediately.
+
+### `GET /ingestion/jobs/{job_id}` *(admin/reviewer)*
+Poll the async job: `{ id, context_id, filename, status, blocks,
+chunks_indexed, error?, created_at, finished_at }`. `status` is
+`queued → processing → completed|failed`. Jobs still in-flight when the server
+restarts are marked `failed` ("Interrupted by server restart") so nothing
+silently stalls. Frontend helper: `uploadDocumentAsync()` in
+`frontend/lib/api.ts`.
 
 ---
 

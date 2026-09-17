@@ -36,6 +36,9 @@ class Context(Base):
         interactions = relationship(
                 "Interaction", back_populates="context", cascade="all, delete-orphan"
         )
+        ingestion_jobs = relationship(
+                "IngestionJob", back_populates="context", cascade="all, delete-orphan"
+        )
 
 
 class ContextDocument(Base):

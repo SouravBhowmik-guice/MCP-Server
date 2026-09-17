@@ -17,6 +17,7 @@ type ReviewItem = {
   confidence?: number;
   flagged_reasons: string[];
   created_at: string;
+  escalated: boolean;
 };
 
 const FILTERS = [
@@ -29,15 +30,17 @@ const FILTERS = [
 export default function ReviewsPage() {
   const [items, setItems] = useState<ReviewItem[]>([]);
   const [filter, setFilter] = useState("pending_review");
+  const [escalatedOnly, setEscalatedOnly] = useState(false);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     setLoading(true);
-    api<ReviewItem[]>(`/reviews?status=${filter}&limit=100`)
+    const esc = escalatedOnly ? "&escalated=true" : "";
+    api<ReviewItem[]>(`/reviews?status=${filter}${esc}&limit=100`)
       .then(setItems)
       .catch(() => setItems([]))
       .finally(() => setLoading(false));
-  }, [filter]);
+  }, [filter, escalatedOnly]);
 
   return (
     <ProtectedLayout>
@@ -62,13 +65,25 @@ export default function ReviewsPage() {
             {f.label}
           </button>
         ))}
+        <button
+          onClick={() => setEscalatedOnly((v) => !v)}
+          className={`px-4 py-2 rounded-lg text-sm font-medium border ml-auto ${
+            escalatedOnly
+              ? "bg-purple-600 text-white border-purple-600"
+              : "bg-white text-slate-600 border-slate-300 hover:bg-slate-50"
+          }`}
+          title="Reviews escalated to a senior reviewer / SME"
+        >
+          {escalatedOnly ? "▲ Escalated only" : "Escalated"}
+        </button>
       </div>
 
       {loading ? (
         <div className="text-slate-500">Loading…</div>
       ) : items.length === 0 ? (
         <div className="card p-8 text-center text-slate-500">
-          No {filter.replace("_", " ")} items.
+          No {filter.replace("_", " ")} items
+          {escalatedOnly ? " (escalated)" : ""}.
         </div>
       ) : (
         <div className="card overflow-hidden">
@@ -118,7 +133,24 @@ export default function ReviewsPage() {
                       {formatDate(item.created_at)}
                     </td>
                     <td className="px-4 py-3">
-                      <StatusBadge status={item.status} />
+                      <div className="flex items-center gap-2">
+                        <StatusBadge status={item.status} />
+                        {item.escalated && (
+                          <span
+                            className="badge bg-purple-100 text-purple-800 border-purple-200"
+                            title={
+                              (item.escalated_to
+                                ? `Escalated to ${item.escalated_to}`
+                                : "Escalated to senior reviewer") +
+                              (item.escalation_note
+                                ? ` — ${item.escalation_note}`
+                                : "")
+                            }
+                          >
+                            Escalated
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="px-4 py-3">
                       <Link

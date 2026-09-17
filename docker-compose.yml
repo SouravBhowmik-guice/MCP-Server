@@ -38,8 +38,11 @@ services:
   backend:
     build: ./backend
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-mcp}:${POSTGRES_PASSWORD:-mcp_password}@postgres:5432/${POSTGRES_DB:-mcp}
-      REDIS_URL: redis://redis:6379/0
+      # DATABASE_URL / REDIS_URL are overridable via .env so deployments
+      # can point at external managed services (Cloud SQL, Redis Cloud, ...).
+      # Previously they were hard-set here, silently ignoring any .env value.
+      DATABASE_URL: ${DATABASE_URL:-postgresql://${POSTGRES_USER:-mcp}:${POSTGRES_PASSWORD:-mcp_password}@postgres:5432/${POSTGRES_DB:-mcp}}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       CHROMA_DIR: /app/chroma_data
       JWT_SECRET: ${JWT_SECRET:-change-me-in-production-use-long-random-string}
       MODEL_API_KEY: ${MODEL_API_KEY:-}
@@ -48,6 +51,12 @@ services:
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
       DEBUG: "false"
+      # Run `alembic upgrade head` before boot when true (prod). Dev can leave
+      # it false — the app's create_all is idempotent for a fresh schema.
+      AUTO_MIGRATE: ${AUTO_MIGRATE:-false}
+      # Retention: auto-purge interactions/audit older than RETENTION_DAYS.
+      PURGE_ENABLED: ${PURGE_ENABLED:-false}
+      RETENTION_DAYS: ${RETENTION_DAYS:-90}
     volumes:
       - chroma:/app/chroma_data
     ports:
@@ -63,9 +72,13 @@ services:
     build:
       context: ./frontend
       args:
+        # Build-time API URL (baked into the bundle). Override at RUNTIME by
+        # mounting a custom ./frontend/public/runtime-config.js (FRAG-5).
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000/api/v1}
     ports:
       - "3000:3000"
+    volumes:
+      - ./frontend/public/runtime-config.js:/app/public/runtime-config.js:ro
     depends_on:
       - backend
     restart: unless-stopped
@@ -84,6 +97,42 @@ services:
     profiles: ["proxy"]
     restart: unless-stopped
 
+  # DevOps: Prometheus scrapes the backend /metrics endpoint; Grafana serves
+  # the dashboard in ./infra/grafana/dashboard.json. Behind the reverse_proxy
+  # when deployed; local access via localhost:9090 / localhost:3001.
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    depends_on:
+      - backend
+    profiles: ["monitoring"]
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.1.0
+    ports:
+      # 3001 to avoid colliding with the Next.js frontend on 3000.
+      - "3001:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      # Auto-provision the Prometheus datasource + dashboard on boot.
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/dashboard.json
+    volumes:
+      - ./infra/grafana/dashboard.json:/var/lib/grafana/dashboards/dashboard.json:ro
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus
+    profiles: ["monitoring"]
+    restart: unless-stopped
+
 volumes:
   pgdata:
   chroma:
+  prometheus_data:
+  grafana_data:

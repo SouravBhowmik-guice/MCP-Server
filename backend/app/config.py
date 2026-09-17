@@ -25,6 +25,11 @@ class Settings(BaseSettings):
         EMBEDDING_MODEL: str = "all-MiniLM-L6-v2"
         CHUNK_SIZE: int = 1000
         CHUNK_OVERLAP: int = 150
+        # Background ingestion worker pool size (async file ingestion).
+        INGESTION_WORKERS: int = 2
+        # Semantic-search result cache (Redis-backed, in-memory fallback).
+        SEARCH_CACHE_TTL_SECONDS: int = 300
+        SEARCH_CACHE_ENABLED: bool = True
 
         # Model proxy
         MODEL_API_KEY: str = ""
@@ -48,6 +53,22 @@ class Settings(BaseSettings):
 
         # Rate limiting
         RATE_LIMIT_PER_MINUTE: int = 100
+        # Tighter budget for pre-auth endpoints (brute-force protection).
+        LOGIN_RATE_LIMIT_PER_MINUTE: int = 20
+        REGISTER_RATE_LIMIT_PER_MINUTE: int = 10
+        REFRESH_RATE_LIMIT_PER_MINUTE: int = 60
+        ADMIN_RATE_LIMIT_PER_MINUTE: int = 300
+        # When behind nginx/haproxy, honor X-Forwarded-For for IP-based limits.
+        TRUST_PROXY_HEADERS: bool = True
+
+        # Retention / maintenance
+        RETENTION_DAYS: int = 90  # auto-purge interactions/audit older than this
+        PURGE_ENABLED: bool = False  # run the periodic purge loop in the app
+        PURGE_INTERVAL_HOURS: int = 24
+
+        # Webhooks / notifications
+        WEBHOOK_ENABLED: bool = False
+        WEBHOOK_URLS: str = ""  # comma-separated endpoint(s) to POST events to
 
         class Config:
                 env_file = ".env"

@@ -23,6 +23,10 @@ type ReviewDetail = {
   notes?: string;
   edited_response?: string;
   reviewed_at?: string;
+  escalated: boolean;
+  escalated_at?: string;
+  escalated_to?: string;
+  escalation_note?: string;
 };
 
 export default function ReviewDetailPage() {
@@ -37,6 +41,8 @@ export default function ReviewDetailPage() {
   const [notes, setNotes] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [escalateMode, setEscalateMode] = useState(false);
+  const [escalateTo, setEscalateTo] = useState("");
 
   useEffect(() => {
     api<ReviewDetail>(`/reviews/${reviewId}`)
@@ -61,6 +67,29 @@ export default function ReviewDetailPage() {
       router.refresh();
     } catch (err: any) {
       setError(err?.detail || "Action failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function escalate() {
+    setError("");
+    setBusy(true);
+    try {
+      await api(`/reviews/${reviewId}/escalate`, {
+        method: "POST",
+        body: {
+          note: notes || undefined,
+          escalated_to: escalateTo || undefined,
+        },
+      });
+      setEscalateMode(false);
+      const updated = await api<ReviewDetail>(`/reviews/${reviewId}`);
+      setReview(updated);
+      setNotes("");
+      setEscalateTo("");
+    } catch (err: any) {
+      setError(err?.detail || "Escalation failed");
     } finally {
       setBusy(false);
     }
@@ -99,6 +128,13 @@ export default function ReviewDetailPage() {
           <p className="text-slate-500 mt-1">
             {review.context_name} · Created {formatDate(review.created_at)}
           </p>
+          {review.escalated && (
+            <span className="badge bg-purple-100 text-purple-800 border-purple-200 mt-2 inline-block">
+              Escalated
+              {review.escalated_to ? ` to ${review.escalated_to}` : " to senior reviewer"}
+              {review.escalation_note ? ` — ${review.escalation_note}` : ""}
+            </span>
+          )}
         </div>
         <StatusBadge status={review.status} />
       </div>
@@ -247,6 +283,47 @@ export default function ReviewDetailPage() {
                       onClick={() => setEditMode(false)}
                     >
                       Cancel edit
+                    </button>
+                  </div>
+                )}
+
+                {!review.escalated ? (
+                  <button
+                    className="btn-secondary w-full border-purple-300 text-purple-700 hover:bg-purple-50"
+                    disabled={busy}
+                    onClick={() => setEscalateMode(true)}
+                  >
+                    ⚠ Escalate to senior reviewer
+                  </button>
+                ) : (
+                  <div className="text-xs text-slate-500">
+                    Escalated{" "}
+                    {review.escalated_at ? formatDate(review.escalated_at) : ""}
+                    {review.escalated_to ? ` → ${review.escalated_to}` : ""}.
+                  </div>
+                )}
+
+                {escalateMode && (
+                  <div className="space-y-2 border-t border-slate-100 pt-3">
+                    <input
+                      className="input"
+                      placeholder="Escalate to (name / email)"
+                      value={escalateTo}
+                      onChange={(e) => setEscalateTo(e.target.value)}
+                    />
+                    <button
+                      className="btn-danger w-full"
+                      disabled={busy}
+                      onClick={escalate}
+                    >
+                      Confirm escalation
+                    </button>
+                    <button
+                      className="btn-secondary w-full"
+                      disabled={busy}
+                      onClick={() => setEscalateMode(false)}
+                    >
+                      Cancel
                     </button>
                   </div>
                 )}

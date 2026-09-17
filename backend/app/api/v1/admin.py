@@ -4,14 +4,24 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
+from ...config import settings
+from ...core.rate_limit import rate_limit_user_factory
 from ...database import get_db
 from ...models import AuditLog, Context, ContextDocument, Interaction, SafetyRule, User
 from ...schemas.admin import SafetyRuleCreate, SafetyRuleOut, SafetyRuleUpdate, StatsOut
 from ...schemas.auth import UserOut
 from ...services.audit import log_action
+from ...services.maintenance import purge_old_records, purge_orphaned_collections, reindex_chroma
 from ..deps import require_roles
 
-router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(require_roles("admin"))])
+# Admin endpoints are authenticated, so the shared reverse-proxy IP is not a
+# fair scope — give each admin account a per-user budget instead.
+_admin_rate_limit = Depends(rate_limit_user_factory(settings.ADMIN_RATE_LIMIT_PER_MINUTE, "admin"))
+
+router = APIRouter(
+        prefix="/admin", tags=["admin"],
+        dependencies=[Depends(require_roles("admin")), _admin_rate_limit],
+)
 
 
 # ── Users ────────────────────────────────────────────────────────────
@@ -145,3 +155,50 @@ def get_stats(db: Session = Depends(get_db)):
                 total_documents=docs,
                 flag_breakdown=breakdown,
         )
+
+
+# ── Retention / maintenance ──────────────────────────────────────────
+@router.post("/purge")
+def run_purge(
+        older_than_days: Optional[int] = Query(None, ge=1),
+        include_pending: bool = Query(False),
+        dry_run: bool = Query(False),
+        admin: User = Depends(require_roles("admin")),
+        db: Session = Depends(get_db),
+):
+        """Age-based retention: delete interactions + audit logs past the cutoff.
+
+        Add `dry_run=true` to preview counts without deleting. Pending reviews
+        are skipped by default so an in-flight decision survives the purge.
+        """
+        summary = purge_old_records(
+                db,
+                older_than_days=older_than_days,
+                include_pending=include_pending,
+                dry_run=dry_run,
+        )
+        if not dry_run:
+                log_action(db, admin, "admin.purge", "system", None, summary)
+        return summary
+
+
+@router.post("/maintenance/reindex-chroma")
+def run_reindex(
+        admin: User = Depends(require_roles("admin")),
+        db: Session = Depends(get_db),
+):
+        """Rebuild all Chroma collections from stored documents (FRAG-4 path)."""
+        result = reindex_chroma(db)
+        log_action(db, admin, "admin.reindex_chroma", "system", None, result)
+        return result
+
+
+@router.post("/maintenance/purge-orphan-collections")
+def run_orphan_purge(
+        admin: User = Depends(require_roles("admin")),
+        db: Session = Depends(get_db),
+):
+        """Drop Chroma collections whose context no longer exists in the DB."""
+        dropped = purge_orphaned_collections()
+        log_action(db, admin, "admin.purge_orphans", "system", None, {"dropped": dropped})
+        return {"collections_dropped": dropped}

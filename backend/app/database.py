@@ -73,7 +73,13 @@ def get_db():
 
 
 def init_db():
-    """Create all tables. Called on application startup and by seed script."""
+    """Create all tables. Called on application startup and by seed script.
+
+    In production, schema changes should go through Alembic
+    (`backend/alembic/`, `alembic upgrade head`) which is the source of truth.
+    `create_all` here is a dev/test convenience — it is idempotent and a no-op
+    on an Alembic-managed schema that already matches the models.
+    """
     from . import models  # noqa: F401  (import for side-effect: register tables)
 
     Base.metadata.create_all(bind=engine)

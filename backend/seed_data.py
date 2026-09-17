@@ -1,10 +1,19 @@
 """Seed demo data: users, safety rules, a context KB, and flagged interactions.
 
 Run:  python seed_data.py   (from backend/)
+
+Passwords come from SEED_ADMIN_PASSWORD / SEED_REVIEWER_PASSWORD /
+SEED_USER_PASSWORD env vars. In DEBUG mode (or when SEED_ALLOW_DEMO_PASSWORDS=1)
+they fall back to the well-known demo passwords for local development.
+Outside DEBUG, falling back to a known password ABORTS the seed so production
+deploys can never get known-credential accounts (DEPLOY-3).
 """
 import logging
+import os
+import secrets
 from datetime import datetime, timezone
 
+from app.config import settings
 from app.database import SessionLocal, init_db
 from app.models import Context, Interaction, Review, SafetyRule, User
 from app.core.security import hash_password
@@ -14,10 +23,42 @@ from app.services.hitl_service import get_default_rules
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
+# Known demo passwords — allowed ONLY for local dev (DEBUG) or explicit opt-in.
+DEMO_PASSWORDS = ["admin123", "reviewer123", "user123"]
+
+
+def _seed_password(env_name: str, demo: str) -> str:
+        """Password override: env var > (DEBUG ? demo : random)."""
+        value = os.getenv(env_name)
+        if value:
+                return value
+        if settings.DEBUG or os.getenv("SEED_ALLOW_DEMO_PASSWORDS") == "1":
+                return demo
+        # Not dev → never default to a known password.
+        return secrets.token_urlsafe(18)
+
+
+def _ensure_no_known_passwords(seed: dict[tuple[str, str], str]) -> None:
+        """Production guard: refuse to seed known credentials unless DEBUG."""
+        if settings.DEBUG or os.getenv("SEED_ALLOW_DEMO_PASSWORDS") == "1":
+                return
+        for (email, _role), pw in seed.items():
+                if pw in DEMO_PASSWORDS:
+                        raise SystemExit(
+                                f"Refusing to seed known demo password for {email} in "
+                                "production (DEBUG=false). Set SEED_ADMIN_PASSWORD / "
+                                "SEED_REVIEWER_PASSWORD / SEED_USER_PASSWORD or run with "
+                                "SEED_ALLOW_DEMO_PASSWORDS=1 to override."
+                        )
+
+
 USERS = [
-        {"email": "admin@mcp.local", "password": "admin123", "full_name": "Adrian Admin", "role": "admin"},
-        {"email": "reviewer@mcp.local", "password": "reviewer123", "full_name": "Rita Reviewer", "role": "reviewer"},
-        {"email": "user@mcp.local", "password": "user123", "full_name": "Uma User", "role": "user"},
+        {"email": "admin@mcp.local", "password_env": "SEED_ADMIN_PASSWORD",
+         "demo": "admin123", "full_name": "Adrian Admin", "role": "admin"},
+        {"email": "reviewer@mcp.local", "password_env": "SEED_REVIEWER_PASSWORD",
+         "demo": "reviewer123", "full_name": "Rita Reviewer", "role": "reviewer"},
+        {"email": "user@mcp.local", "password_env": "SEED_USER_PASSWORD",
+         "demo": "user123", "full_name": "Uma User", "role": "user"},
 ]
 
 DEMO_DOCS = [
@@ -67,12 +108,17 @@ def main():
         db = SessionLocal()
         try:
                 # ── Users ──────────────────────────────────────────────
+                passwords = {
+                        (u["email"], u["role"]): _seed_password(u["password_env"], u["demo"])
+                        for u in USERS
+                }
+                _ensure_no_known_passwords(passwords)
                 for u in USERS:
                         if not db.query(User).filter(User.email == u["email"]).first():
                                 db.add(User(
                                         email=u["email"],
                                         full_name=u["full_name"],
-                                        hashed_password=hash_password(u["password"]),
+                                        hashed_password=hash_password(passwords[(u["email"], u["role"])]),
                                         role=u["role"],
                                 ))
                                 logger.info("Created user %s (%s)", u["email"], u["role"])
@@ -131,10 +177,18 @@ def main():
                         logger.info("Seeded flagged interaction: %s", item["query"][:40])
 
                 logger.info("Seeding complete ✓")
-                print("\nSeed complete. Accounts:")
-                print("  admin@mcp.local    / admin123     (admin)")
-                print("  reviewer@mcp.local / reviewer123  (reviewer)")
-                print("  user@mcp.local     / user123      (user)")
+                print("\nSeed complete.")
+                if settings.DEBUG or os.getenv("SEED_ALLOW_DEMO_PASSWORDS") == "1":
+                        # Only print credentials in dev — never in production.
+                        print("  admin@mcp.local     (admin)     password:",
+                              passwords[("admin@mcp.local", "admin")])
+                        print("  reviewer@mcp.local  (reviewer)  password:",
+                              passwords[("reviewer@mcp.local", "reviewer")])
+                        print("  user@mcp.local      (user)      password:",
+                              passwords[("user@mcp.local", "user")])
+                else:
+                        print("  Production mode: passwords were generated randomly or come from")
+                        print("  SEED_ADMIN_PASSWORD / SEED_REVIEWER_PASSWORD / SEED_USER_PASSWORD.")
         finally:
                 db.close()
 

@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..models import Interaction, Review, SafetyRule, User
+from .events import hub
 
 logger = logging.getLogger(__name__)
 
@@ -101,6 +102,13 @@ def create_review(db: Session, interaction: Interaction) -> Review:
         db.add(review)
         db.commit()
         db.refresh(review)
+        hub.publish("reviews", {
+                "event": "review.created",
+                "interaction_id": str(interaction.id),
+                "query": interaction.query,
+                "flagged_reasons": interaction.flagged_reasons or [],
+                "status": interaction.status,
+        })
         return review
 
 
@@ -133,4 +141,10 @@ def decide_review(
         db.commit()
         db.refresh(interaction)
         db.refresh(review)
+        hub.publish("reviews", {
+                "event": "review.decided",
+                "interaction_id": str(interaction.id),
+                "decision": decision,
+                "status": interaction.status,
+        })
         return interaction

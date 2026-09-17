@@ -17,8 +17,11 @@ passlib[bcrypt]==1.7.4
 bcrypt==4.0.1
 
 # Vector store & embeddings
-chromadb==0.4.24
-sentence-transformers==2.7.0
+# chromadb 0.4.24 crashes with NumPy 2.x (np.float_ removed) — 1.5.9+ is NumPy-2 compatible
+chromadb>=1.5.9
+# numpy pinned loosely; chromadb>=1.5.9 works with 2.x. Do NOT downgrade below 2.0 on Python 3.13.
+numpy>=2.0.0
+sentence-transformers>=3.0.0
 
 # Cache / rate limiting / messaging
 redis==5.0.4
@@ -36,3 +39,6 @@ structlog==24.1.0
 prometheus-client==0.20.0
 
 # PII redaction (regex-based, no heavy ML)
+
+# Schema migrations (production DB lifecycle; alembic is the source of truth)
+alembic==1.13.2

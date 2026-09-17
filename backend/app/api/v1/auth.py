@@ -2,6 +2,8 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
+from ...config import settings
+from ...core.rate_limit import rate_limit_ip_factory
 from ...core.security import (
         create_access_token,
         create_refresh_token,
@@ -17,12 +19,20 @@ from ..deps import get_current_user, bearer_scheme, require_roles
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
+# Pre-auth endpoints cannot use user-scoped limits (no token yet), so they are
+# rate-limited per client IP. These budgets are deliberately tighter than the
+# authenticated routes: login/register/refresh are the brute-force surface.
+_register_dep = Depends(rate_limit_ip_factory(settings.REGISTER_RATE_LIMIT_PER_MINUTE, "register"))
+_login_dep = Depends(rate_limit_ip_factory(settings.LOGIN_RATE_LIMIT_PER_MINUTE, "login"))
+_refresh_dep = Depends(rate_limit_ip_factory(settings.REFRESH_RATE_LIMIT_PER_MINUTE, "refresh"))
+
 
 def _user_out(u: User) -> UserOut:
         return UserOut.model_validate(u)
 
 
-@router.post("/register", response_model=UserOut, status_code=status.HTTP_201_CREATED)
+@router.post("/register", response_model=UserOut, status_code=status.HTTP_201_CREATED,
+             dependencies=[_register_dep])
 def register(payload: UserCreate, db: Session = Depends(get_db)):
         existing = db.query(User).filter(User.email == payload.email.lower()).first()
         if existing:
@@ -40,7 +50,7 @@ def register(payload: UserCreate, db: Session = Depends(get_db)):
         return _user_out(user)
 
 
-@router.post("/login", response_model=Token)
+@router.post("/login", response_model=Token, dependencies=[_login_dep])
 def login(payload: UserLogin, db: Session = Depends(get_db)):
         user = db.query(User).filter(User.email == payload.email.lower()).first()
         if not user or not verify_password(payload.password, user.hashed_password):
@@ -53,7 +63,7 @@ def login(payload: UserLogin, db: Session = Depends(get_db)):
         return Token(access_token=access, refresh_token=refresh)
 
 
-@router.post("/refresh", response_model=Token)
+@router.post("/refresh", response_model=Token, dependencies=[_refresh_dep])
 def refresh(payload: RefreshRequest, db: Session = Depends(get_db)):
         data = decode_token(payload.refresh_token, expected_type="refresh")
         if data is None:

@@ -79,6 +79,8 @@ run without Postgres for local development.
 - **Model proxy** — single `/interact` endpoint, OpenAI-compatible, non-modifiable system prompt
 - **HITL safety** — configurable rules (deny-list keywords, low confidence, random QA, harm intent)
 - **Review workflow** — approve / reject / edit & approve flagged responses
+- **Escalation** — reviewers can route uncertain reviews to a senior reviewer / SME (§2.3)
+- **Result delivery** — callers poll `GET /interactions/{id}/result` for the final released response
 - **Full audit trail** — every action logged with actor + timestamp
 - **Admin** — user roles, safety-rule CRUD, aggregate stats
 - **Rate limiting** — per-user Redis sliding window

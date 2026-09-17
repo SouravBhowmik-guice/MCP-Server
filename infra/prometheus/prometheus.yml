@@ -1,0 +1,11 @@
+# Prometheus scrape config for the MCP Server.
+# Scrapes the backend /metrics endpoint inside the compose network.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: mcp-backend
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["backend:8000"]

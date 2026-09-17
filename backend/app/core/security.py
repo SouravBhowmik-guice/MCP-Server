@@ -1,3 +1,4 @@
+import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
@@ -24,6 +25,10 @@ def _create_token(subject: str, token_type: str, expires_delta: timedelta) -> st
                 "type": token_type,
                 "iat": now,
                 "exp": now + expires_delta,
+                # Unique token id: guarantees rotation/re-issuance produces a
+                # distinct token even within the same iat/exp second (iat has
+                # second resolution, so identical payloads otherwise collide).
+                "jti": str(uuid.uuid4()),
         }
         return jwt.encode(payload, settings.JWT_SECRET, algorithm=settings.JWT_ALGORITHM)
 

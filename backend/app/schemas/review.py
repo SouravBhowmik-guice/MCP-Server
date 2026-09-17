@@ -12,9 +12,19 @@ class ReviewOut(BaseModel):
         edited_response: Optional[str] = None
         notes: Optional[str] = None
         reviewed_at: Optional[datetime] = None
+        escalated: bool = False
+        escalated_at: Optional[datetime] = None
+        escalated_to: Optional[str] = None
+        escalation_note: Optional[str] = None
 
         class Config:
                 from_attributes = True
+
+
+class EscalationRequest(BaseModel):
+        """Body for escalation — reviewer is uncertain and routes the review up."""
+        note: Optional[str] = None
+        escalated_to: Optional[str] = None
 
 
 class ReviewEdit(BaseModel):
@@ -38,6 +48,10 @@ class ReviewListItem(BaseModel):
         confidence: Optional[float]
         flagged_reasons: list[Any] = []
         context_name: Optional[str] = None
+        escalated: bool = False
+        escalated_at: Optional[datetime] = None
+        escalated_to: Optional[str] = None
+        escalation_note: Optional[str] = None
 
 
 class ReviewDetail(BaseModel):
@@ -56,3 +70,7 @@ class ReviewDetail(BaseModel):
         notes: Optional[str] = None
         edited_response: Optional[str] = None
         reviewed_at: Optional[datetime] = None
+        escalated: bool = False
+        escalated_at: Optional[datetime] = None
+        escalated_to: Optional[str] = None
+        escalation_note: Optional[str] = None

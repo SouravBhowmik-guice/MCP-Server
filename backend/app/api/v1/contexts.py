@@ -5,6 +5,8 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
+from ...config import settings
+from ...core.rate_limit import rate_limit_user_factory
 from ...database import get_db
 from ...models import Context, ContextDocument, User
 from ...schemas.context import (
@@ -19,7 +21,9 @@ from ...services.audit import log_action
 from ...services import context_engine
 from ..deps import get_current_user, require_roles
 
-router = APIRouter(prefix="/contexts", tags=["contexts"])
+_context_rate_limit = Depends(rate_limit_user_factory(settings.RATE_LIMIT_PER_MINUTE, "contexts"))
+
+router = APIRouter(prefix="/contexts", tags=["contexts"], dependencies=[_context_rate_limit])
 
 
 def _get_context_or_404(db: Session, context_id: UUID) -> Context:
