@@ -45,6 +45,7 @@ services:
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       CHROMA_DIR: /app/chroma_data
       JWT_SECRET: ${JWT_SECRET:-change-me-in-production-use-long-random-string}
+      SEED_ALLOW_DEMO_PASSWORDS: ${SEED_ALLOW_DEMO_PASSWORDS:-1}
       MODEL_API_KEY: ${MODEL_API_KEY:-}
       MODEL_BASE_URL: ${MODEL_BASE_URL:-https://api.openai.com/v1}
       MODEL_NAME: ${MODEL_NAME:-gpt-4o-mini}

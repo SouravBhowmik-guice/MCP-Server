@@ -15,6 +15,7 @@ venv/
 *.db
 *.sqlite3
 backend/chroma_data/
+backend/chroma_test/
 backend/mcp_local.db
 
 # Node / Next

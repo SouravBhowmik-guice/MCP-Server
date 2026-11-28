@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, getAccessToken, clearTokens } from "./api";
+import { api } from "./api";
 
 export type CurrentUser = {
   id: string;
@@ -7,12 +7,11 @@ export type CurrentUser = {
   full_name?: string;
   role: string;
   is_active: boolean;
+  isDevFallback?: boolean;
 };
 
-/** Fetch current user; returns null when not authenticated. */
+/** Fetch current user session from /api/auth/me */
 export async function fetchCurrentUser(): Promise<CurrentUser | null> {
-  const token = getAccessToken();
-  if (!token) return null;
   try {
     return await api<CurrentUser>("/auth/me");
   } catch {
@@ -34,6 +33,9 @@ export function useCurrentUser() {
 }
 
 export function logout() {
-  clearTokens();
-  window.location.href = "/login";
+  window.location.href = "/auth/logout";
+}
+
+export function login() {
+  window.location.href = "/auth/login";
 }

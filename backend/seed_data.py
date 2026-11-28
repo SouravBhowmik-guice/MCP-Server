@@ -114,14 +114,25 @@ def main():
                 }
                 _ensure_no_known_passwords(passwords)
                 for u in USERS:
-                        if not db.query(User).filter(User.email == u["email"]).first():
+                        existing = db.query(User).filter(User.email == u["email"]).first()
+                        password = passwords[(u["email"], u["role"])]
+                        if not existing:
                                 db.add(User(
                                         email=u["email"],
                                         full_name=u["full_name"],
-                                        hashed_password=hash_password(passwords[(u["email"], u["role"])]),
+                                        hashed_password=hash_password(password),
                                         role=u["role"],
                                 ))
                                 logger.info("Created user %s (%s)", u["email"], u["role"])
+                        elif (settings.DEBUG or
+                              os.getenv("SEED_ALLOW_DEMO_PASSWORDS") == "1" or
+                              os.getenv(u["password_env"])):
+                                existing.full_name = u["full_name"]
+                                existing.hashed_password = hash_password(password)
+                                existing.role = u["role"]
+                                existing.is_active = True
+                                db.add(existing)
+                                logger.info("Updated user %s (%s)", u["email"], u["role"])
                 db.commit()
 
                 # ── Safety rules ───────────────────────────────────────

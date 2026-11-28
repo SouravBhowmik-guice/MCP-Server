@@ -1,10 +1,13 @@
 import type { Metadata } from "next";
-import Script from "next/script";
+import { Auth0Provider } from "@auth0/nextjs-auth0/client";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "MCP Server — Safety Review Dashboard",
-  description: "Model Context Protocol server review and administration dashboard",
+  title: "MCP Server — Personal Context & Safety Gateway",
+  description: "Dynamic context retrieval, Gemini 4 inference, and Human-in-the-Loop safety review.",
+  icons: {
+    icon: "/icon.svg",
+  },
 };
 
 export default function RootLayout({
@@ -14,14 +17,8 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en">
-      <body>
-        {/*
-          Runtime API override (FRAG-5): public/runtime-config.js is served
-          statically and can be replaced in a running container to change the
-          backend URL without rebuilding the image.
-        */}
-        <Script src="/runtime-config.js" strategy="beforeInteractive" />
-        {children}
+      <body className="bg-slate-50 text-slate-900 antialiased font-sans">
+        <Auth0Provider>{children}</Auth0Provider>
       </body>
     </html>
   );
